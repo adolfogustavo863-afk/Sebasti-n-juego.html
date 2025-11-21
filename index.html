@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cable Snake: La Certificación (Modo Aprendizaje)</title>
+    <style>
+        /* =================== 1. CSS (Estilos) =================== */
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #1a1a2e; 
+            color: #ffffff;
+            margin: 20px;
+        }
+
+        h1 {
+            color: #00bcd4; 
+        }
+
+        canvas {
+            border: 5px solid #00bcd4;
+            background-color: #2e2e4f; 
+            box-shadow: 0 0 15px rgba(0, 188, 212, 0.7);
+        }
+
+        #gameStats {
+            display: flex;
+            justify-content: space-between;
+            width: 600px;
+            margin: 15px 0;
+            font-size: 1.1em;
+            font-weight: bold;
+        }
+
+        #scoreDisplay {
+            color: #ffeb3b; 
+        }
+        
+        #hintDisplay {
+            color: #4CAF50; /* Verde para la pista */
+        }
+
+        #startButton {
+            padding: 12px 25px;
+            font-size: 1.2em;
+            cursor: pointer;
+            background-color: #00bcd4;
+            color: #1a1a2e;
+            border: none;
+            border-radius: 5px;
+            transition: background-color 0.3s, transform 0.1s;
+        }
+
+        #startButton:hover {
+            background-color: #4dd0e1;
+            transform: scale(1.05);
+        }
+
+        /* Estilos para el Modal */
+        .modal {
+            display: none; 
+            position: fixed; 
+            z-index: 10; 
+            left: 0;
+            top: 0;
+            width: 100%; 
+            height: 100%; 
+            background-color: rgba(0,0,0,0.8); 
+            justify-content: center;
+            align-items: center;
+        }
+
+        .modal-content {
+            background-color: #3e3e60;
+            padding: 40px;
+            border: 2px solid #ffeb3b;
+            border-radius: 10px;
+            width: 90%; 
+            max-width: 650px;
+            box-shadow: 0 0 20px rgba(255, 235, 59, 0.5);
+            text-align: center;
+        }
+
+        .modal-content h2 {
+            margin-bottom: 25px;
+            color: #00bcd4;
+        }
+        
+        #answersContainer {
+            min-height: 100px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        #answersContainer button {
+            display: block; 
+            width: 95%;
+            padding: 12px;
+            margin: 10px auto;
+            border: 1px solid #00bcd4;
+            background-color: #2e2e4f;
+            color: #ffffff;
+            font-size: 1em;
+            cursor: pointer;
+            border-radius: 5px;
+            transition: background-color 0.3s ease;
+        }
+
+        #answersContainer button:hover {
+            background-color: #4a4a75;
+        }
+
+        #answersContainer button.selected {
+            background-color: #ffeb3b; 
+            color: #1a1a2e;
+            border-color: #ffb300;
+            font-weight: bold;
+        }
+
+        #answersContainer p {
+            text-align: justify;
+            padding: 15px;
+            border: 1px dashed #ffffff55;
+            border-radius: 5px;
+            line-height: 1.6;
+        }
+
+        #submitAnswer {
+            background-color: #4CAF50; 
+            color: white;
+            padding: 12px 30px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 25px;
+            font-size: 1.1em;
+        }
+
+        #submitAnswer:hover {
+            background-color: #45a049;
+        }
+
+        #feedback {
+            margin-top: 15px;
+            font-weight: bold;
+            font-size: 1.1em;
+        }
+    </style>
+</head>
+<body>
+    <h1>Cable Snake: La Certificación (Modo Aprendizaje)</h1>
+    
+    <canvas id="gameCanvas" width="600" height="600"></canvas>
+    
+    <div id="gameStats">
+        <div id="scoreDisplay">Conceptos Asimilados: 0</div>
+        <div id="hintDisplay">Pista: Mueve el cable para certificar.</div>
+    </div>
+    
+    <button id="startButton">Iniciar Juego</button>
+
+    <div id="questionModal" class="modal">
+        <div class="modal-content">
+            <h2 id="questionText"></h2>
+            <div id="answersContainer">
+                </div>
+            <button id="submitAnswer">Continuar</button>
+            <p id="feedback"></p>
+        </div>
+    </div>
+
+    <script>
+        /* =================== 2. JAVASCRIPT (Lógica) =================== */
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const hintDisplay = document.getElementById('hintDisplay'); 
+        const startButton = document.getElementById('startButton');
+        const questionModal = document.getElementById('questionModal');
+        const questionText = document.getElementById('questionText');
+        const answersContainer = document.getElementById('answersContainer');
+        const submitAnswerButton = document.getElementById('submitAnswer');
+        const feedbackDisplay = document.getElementById('feedback');
+
+        const gridSize = 20; 
+        const tileCount = canvas.width / gridSize; 
+        
+        // VELOCIDAD INICIAL (250ms es lento)
+        let gameSpeed = 250; 
+        // VELOCIDAD DE ACELERACIÓN AJUSTADA: Solo se reduce 5ms por nivel (antes 10ms)
+        const speedDecreaseRate = 5; 
+
+        let snake = [{ x: 10, y: 10 }];
+        let food = {};
+        let dx = 0;
+        let dy = 0;
+        let score = 0;
+        let gameInterval;
+        let gameRunning = false;
+        let selectedAnswer = null;
+        let conceptoActual = null; 
+
+        // --- DEFINICIÓN DE OBSTÁCULOS FIJOS (PAREDES) ---
+        const obstacles = [];
+        
+        function addObstacleLine(startX, startY, length, direction) {
+            for (let i = 0; i < length; i++) {
+                if (direction === 'horizontal') {
+                    obstacles.push({ x: startX + i, y: startY });
+                } else if (direction === 'vertical') {
+                    obstacles.push({ x: startX, y: startY + i });
+                }
+            }
+        }
+
+        // Diseño del Laberinto
+        addObstacleLine(5, 5, 10, 'horizontal'); 
+        addObstacleLine(20, 5, 10, 'vertical');  
+        addObstacleLine(5, 25, 10, 'horizontal'); 
+        addObstacleLine(20, 20, 10, 'vertical');  
+        addObstacleLine(12, 12, 6, 'horizontal'); 
+        addObstacleLine(12, 18, 6, 'vertical'); 
+
+        // --- CONCEPTOS SIMPLIFICADOS (3 Explicaciones + 1 Pregunta Final) ---
+        const conceptos = [
+            {
+                type: "explicacion",
+                title: "Concepto 1: Longitud y Mapa de Hilos (WireMap)",
+                content: "📌 La regla principal: Un cable certificado no puede medir más de **90 metros**. El **WireMap** (Mapa de Hilos) confirma que los 8 cables están en el orden correcto.",
+                hint: "Pista: La clave es la distancia máxima del cable.",
+                feedback: "¡Concepto 1 Asimilado! Menos de 90m y orden correcto de los hilos."
+            },
+            {
+                type: "explicacion",
+                title: "Concepto 2: Atenuación (Pérdida de Señal)",
+                content: "📉 La **Atenuación** es la pérdida de fuerza de la señal. Dos cosas la aumentan y causan fallas: **Longitud excesiva** y **temperatura muy alta**.",
+                hint: "Pista: Se trata de la debilidad de la señal. ¿Qué la 'consume'?",
+                feedback: "¡Concepto 2 Asimilado! La señal se pierde por distancia y calor."
+            },
+            {
+                type: "explicacion",
+                title: "Concepto 3: NEXT (Ruido Cercano)",
+                content: "⚡ El **NEXT** (Diafonía Cercana) es la interferencia (ruido) que un par de hilos induce en otro dentro del mismo cable. Es causado por el **destrenzado excesivo** en los conectores.",
+                hint: "Pista: Ruido interno, causado por conectores mal ponchados.",
+                feedback: "¡Concepto 3 Asimilado! NEXT = Ruido interno en el mismo cable."
+            },
+            // --- PREGUNTA FINAL DE EVALUACIÓN ---
+            {
+                type: "pregunta", 
+                question: "PREGUNTA FINAL: ¿Qué tipo de ruido se mide cuando la interferencia proviene de **otros cables cercanos** (no del cable que estás probando)?",
+                options: ["NEXT", "SRL", "ANEXT", "WireMap"],
+                correctAnswer: "ANEXT",
+                hint: "Pista: Piensa en el ruido 'ajeno' o 'externo'.",
+                feedbackCorrect: "¡CERTIFICACIÓN FINAL EXITOSA! ANEXT (Alien NEXT) es el ruido que proviene de cables externos. ¡Felicidades! 🎉",
+                feedbackIncorrect: "¡CERTIFICACIÓN FALLIDA! La respuesta correcta era **ANEXT** (Alien NEXT)."
+            }
+        ];
+        let conceptosUtilizados = [];
+
+        // --- Funciones del Juego ---
+
+        function startGame() {
+            if (gameRunning) return;
+            gameRunning = true;
+            snake = [{ x: 10, y: 10 }]; 
+            dx = 1; 
+            dy = 0;
+            score = 0;
+            gameSpeed = 250; // Reiniciar velocidad inicial
+            conceptosUtilizados = [];
+            scoreDisplay.textContent = `Conceptos Asimilados: ${score}`;
+            hintDisplay.textContent = 'Pista: Mueve el cable para certificar.';
+            generateFood();
+            if (gameInterval) clearInterval(gameInterval);
+            gameInterval = setInterval(gameLoop, gameSpeed); 
+            startButton.textContent = "Reiniciar Juego";
+        }
+
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            clearCanvas();
+            drawObstacles(); 
+            drawFood();
+            moveSnake();
+            drawSnake();
+
+            if (checkCollision()) {
+                gameOver(false); 
+            }
+        }
+
+        function clearCanvas() {
+            ctx.fillStyle = '#2e2e4f'; 
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        function drawObstacles() {
+            ctx.fillStyle = '#ff4081'; 
+            ctx.strokeStyle = '#ad1457';
+            obstacles.forEach(obstacle => {
+                ctx.fillRect(obstacle.x * gridSize, obstacle.y * gridSize, gridSize, gridSize);
+                ctx.strokeRect(obstacle.x * gridSize, obstacle.y * gridSize, gridSize, gridSize);
+            });
+        }
+        
+        function drawSnake() {
+            snake.forEach((segment, index) => {
+                ctx.fillStyle = index === 0 ? '#ffeb3b' : '#4CAF50'; 
+                ctx.strokeStyle = '#1a1a2e';
+                
+                const x = segment.x * gridSize;
+                const y = segment.y * gridSize;
+                const size = gridSize;
+                const radius = index === 0 ? 7 : 5; 
+
+                ctx.beginPath();
+                ctx.moveTo(x + radius, y);
+                ctx.lineTo(x + size - radius, y);
+                ctx.arcTo(x + size, y, x + size, y + radius, radius);
+                ctx.lineTo(x + size, y + size - radius);
+                ctx.arcTo(x + size, y + size, x + size - radius, y + size, radius);
+                ctx.lineTo(x + radius, y + size);
+                ctx.arcTo(x, y + size, x, y + size - radius, radius);
+                ctx.lineTo(x, y + radius);
+                ctx.arcTo(x, y, x + radius, y, radius);
+                ctx.closePath();
+                
+                ctx.fill();
+                ctx.stroke();
+            });
+        }
+
+        function moveSnake() {
+            const head = { x: snake[0].x + dx, y: snake[0].y + dy };
+            snake.unshift(head);
+
+            if (head.x === food.x && head.y === food.y) {
+                clearInterval(gameInterval); 
+                gameRunning = false;
+                showQuestionModal();
+
+            } else {
+                snake.pop(); 
+            }
+        }
+
+        function generateFood() {
+            let newFoodX, newFoodY;
+            let collisionWithSnakeOrObstacle;
+            
+            do {
+                newFoodX = Math.floor(Math.random() * tileCount);
+                newFoodY = Math.floor(Math.random() * tileCount);
+                
+                const collisionWithSnake = snake.some(segment => segment.x === newFoodX && segment.y === newFoodY);
+                const collisionWithObstacle = obstacles.some(obstacle => obstacle.x === newFoodX && obstacle.y === newFoodY);
+
+                collisionWithSnakeOrObstacle = collisionWithSnake || collisionWithObstacle;
+            } while (collisionWithSnakeOrObstacle);
+
+            food = { x: newFoodX, y: newFoodY };
+            
+            // ACTUALIZAR PISTA
+            let conceptosDisponibles = conceptos.filter(c => !conceptosUtilizados.includes(c));
+
+            if (conceptosDisponibles.length > 0) {
+                let foodConcept = conceptosDisponibles[0]; 
+                
+                if (foodConcept.type === "pregunta") {
+                    hintDisplay.textContent = `¡ALERTA! Punto de Evaluación Final. ${foodConcept.hint}`;
+                } else {
+                    const explicacionesDisponibles = conceptosDisponibles.filter(c => c.type === "explicacion");
+                    if (explicacionesDisponibles.length > 0) {
+                        hintDisplay.textContent = explicacionesDisponibles[0].hint;
+                    } else {
+                        hintDisplay.textContent = 'Pista: ¡Queda la prueba final!';
+                    }
+                }
+            }
+        }
+
+        function drawFood() {
+            const x = food.x * gridSize;
+            const y = food.y * gridSize;
+            const size = gridSize;
+            const padding = size * 0.15;
+            const innerSize = size - 2 * padding;
+
+            ctx.fillStyle = '#00BCD4'; 
+            ctx.fillRect(x + padding, y + padding, innerSize, innerSize * 0.7);
+
+            ctx.fillStyle = '#FFEB3B'; 
+            const pinWidth = innerSize / 10;
+            const pinHeight = innerSize * 0.2;
+            
+            for (let i = 0; i < 8; i++) {
+                const pinX = x + padding + (i * pinWidth) + (i * pinWidth * 0.2);
+                const pinY = y + padding + innerSize * 0.05;
+                ctx.fillRect(pinX, pinY, pinWidth, pinHeight);
+            }
+
+            ctx.strokeStyle = '#1a1a2e';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x + padding, y + padding, innerSize, innerSize * 0.7);
+        }
+
+        function checkCollision() {
+            const head = snake[0];
+            
+            if (head.x < 0 || head.x >= tileCount || head.y < 0 || head.y >= tileCount) return true;
+            for (let i = 1; i < snake.length; i++) {
+                if (head.x === snake[i].x && head.y === snake[i].y) return true;
+            }
+            const collisionWithObstacle = obstacles.some(obstacle => obstacle.x === head.x && obstacle.y === head.y);
+            if (collisionWithObstacle) return true;
+
+            return false;
+        }
+
+        function gameOver(success) {
+            gameRunning = false;
+            clearInterval(gameInterval);
+            if (!success) {
+                alert(`¡Juego Terminado! El enlace falló la certificación (Colisión o Obstáculo). Puntaje: ${score}`);
+            }
+            startButton.textContent = "Jugar de Nuevo";
+            conceptosUtilizados = []; 
+        }
+
+        // --- Manejo de la dirección ---
+        document.addEventListener('keydown', e => {
+            if (!gameRunning) return; 
+
+            const keyPressed = e.key;
+            const goingUp = dy === -1;
+            const goingDown = dy === 1;
+            const goingLeft = dx === -1;
+            const goingRight = dx === 1;
+
+            if (keyPressed === 'ArrowLeft' && !goingRight) { dx = -1; dy = 0; }
+            else if (keyPressed === 'ArrowUp' && !goingDown) { dx = 0; dy = -1; }
+            else if (keyPressed === 'ArrowRight' && !goingLeft) { dx = 1; dy = 0; }
+            else if (keyPressed === 'ArrowDown' && !goingUp) { dx = 0; dy = 1; }
+        });
+
+        // --- Funciones para el Modal de Conceptos/Preguntas ---
+
+        function showQuestionModal() {
+            let conceptosDisponibles = conceptos.filter(c => !conceptosUtilizados.includes(c));
+            
+            if (conceptosDisponibles.length > 0) {
+                if (conceptosDisponibles.length === 1 && conceptosDisponibles[0].type === "pregunta") {
+                    conceptoActual = conceptosDisponibles[0];
+                } else {
+                    const explicacionesDisponibles = conceptosDisponibles.filter(c => c.type === "explicacion");
+                    if (explicacionesDisponibles.length > 0) {
+                        const randomIndex = Math.floor(Math.random() * explicacionesDisponibles.length);
+                        conceptoActual = explicacionesDisponibles[randomIndex];
+                    } else {
+                         conceptoActual = conceptosDisponibles[0];
+                    }
+                }
+            } else {
+                questionModal.style.display = 'none';
+                gameRunning = true;
+                gameInterval = setInterval(gameLoop, gameSpeed);
+                return;
+            }
+
+            conceptosUtilizados.push(conceptoActual);
+
+            questionText.textContent = conceptoActual.title || conceptoActual.question;
+            answersContainer.innerHTML = '';
+            feedbackDisplay.textContent = '';
+            selectedAnswer = null;
+            submitAnswerButton.disabled = false;
+            
+            if (conceptoActual.type === "explicacion") {
+                const p = document.createElement('p');
+                p.innerHTML = conceptoActual.content; 
+                answersContainer.appendChild(p);
+                submitAnswerButton.textContent = "Continuar (Asimilado)";
+            } else if (conceptoActual.type === "pregunta") {
+                submitAnswerButton.textContent = "Responder y Finalizar Certificación";
+                conceptoActual.options.forEach(option => {
+                    const button = document.createElement('button');
+                    button.textContent = option;
+                    button.addEventListener('click', (e) => {
+                        document.querySelectorAll('#answersContainer button').forEach(btn => btn.classList.remove('selected'));
+                        e.target.classList.add('selected');
+                        selectedAnswer = option;
+                    });
+                    answersContainer.appendChild(button);
+                });
+            }
+
+            questionModal.style.display = 'flex';
+        }
+
+        function checkAnswer() {
+            
+            if (conceptoActual.type === "explicacion") {
+                score++;
+                scoreDisplay.textContent = `Conceptos Asimilados: ${score}`;
+                feedbackDisplay.textContent = conceptoActual.feedback;
+                feedbackDisplay.style.color = '#4CAF50'; 
+                
+                // CÓDIGO CLAVE: ACELERACIÓN LIGERA
+                gameSpeed -= speedDecreaseRate;
+                if (gameSpeed < 100) gameSpeed = 100; // Límite de velocidad máxima
+                
+                setTimeout(() => {
+                    questionModal.style.display = 'none';
+                    generateFood(); 
+                    gameRunning = true;
+                    gameInterval = setInterval(gameLoop, gameSpeed);
+                }, 1500);
+                return;
+
+            } else if (conceptoActual.type === "pregunta") {
+                if (selectedAnswer === null) {
+                    feedbackDisplay.textContent = "⚠️ Selecciona una opción para la Certificación Final.";
+                    feedbackDisplay.style.color = '#ffeb3b';
+                    return;
+                }
+
+                submitAnswerButton.disabled = true;
+
+                if (selectedAnswer === conceptoActual.correctAnswer) {
+                    score++;
+                    scoreDisplay.textContent = `Conceptos Asimilados: ${score}`;
+                    feedbackDisplay.textContent = conceptoActual.feedbackCorrect;
+                    feedbackDisplay.style.color = '#4CAF50'; 
+                    
+                    setTimeout(() => {
+                        questionModal.style.display = 'none';
+                        alert(`¡CERTIFICACIÓN COMPLETA Y EXITOSA! Has demostrado conocimiento. Puntaje Total: ${score}`);
+                        gameOver(true); 
+                    }, 3000);
+                } else {
+                    feedbackDisplay.textContent = conceptoActual.feedbackIncorrect;
+                    feedbackDisplay.style.color = '#ff4081'; 
+                    snake.pop(); 
+                    
+                    setTimeout(() => {
+                        questionModal.style.display = 'none';
+                        alert(`¡CERTIFICACIÓN FALLIDA! La respuesta final fue incorrecta. Puntaje Total: ${score}`);
+                        gameOver(false); 
+                    }, 3000);
+                }
+            }
+        }
+
+        // --- Event Listeners ---
+        startButton.addEventListener('click', startGame);
+        submitAnswerButton.addEventListener('click', checkAnswer);
+
+        // Inicializar el canvas con el fondo al cargar la página
+        clearCanvas();
+        drawObstacles(); 
+    </script>
+</body>
+</html>
